@@ -29,7 +29,7 @@ HA every few seconds.
 ## Entities
 
 **Climate** — modes Off, Cool, Heat, Heat/Cool (the thermostat's *Auto*), fan Auto/Low,
-presets *Schedule* and *Hold*, and a setpoint or low/high range limited to the thermostat's
+presets *Schedule* and *Hold*, and a setpoint (Heat or Cool) or a low/high range (Heat/Cool), limited to the thermostat's
 own installer limits (for example 52–88 °F). Changing a setpoint starts
 a hold, exactly like using the thermostat. The `pending_changes` attribute shows anything
 still being delivered.

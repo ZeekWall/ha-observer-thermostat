@@ -124,12 +124,20 @@ class ObserverClimateEntity(ObserverEntity, ClimateEntity):
 
     @property
     def target_temperature_low(self) -> float | None:
-        """Heat setpoint — used as range low in HEAT_COOL mode."""
+        """Heat setpoint as the range low, reported only in HEAT_COOL mode.
+
+        In Heat, Cool and Off the range is hidden so cards show one setpoint
+        (or none) instead of a single target plus a low/high pair.
+        """
+        if self._data.mode != "auto":
+            return None
         return self._data.heating_setpoint
 
     @property
     def target_temperature_high(self) -> float | None:
-        """Cool setpoint — used as range high in HEAT_COOL mode."""
+        """Cool setpoint as the range high, reported only in HEAT_COOL mode."""
+        if self._data.mode != "auto":
+            return None
         return self._data.cooling_setpoint
 
     @property
