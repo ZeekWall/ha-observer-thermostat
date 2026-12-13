@@ -15,10 +15,13 @@ from sim import SERIAL
         (None, (86400, 86400, 86400)),
         ({"capture_to_file": False}, (86400, 86400, 86400)),
         ({"history_hours": 22}, (79200, 86400, 86400)),
-        ({"history_hours": 1, "idu_faults_hours": 23, "odu_faults_hours": 21},
-         (3600, 82800, 75600)),
-        ({"history_hours": 0, "idu_faults_hours": 25, "odu_faults_hours": True},
+        ({"history_hours": 48}, (172800, 86400, 86400)),
+        ({"history_hours": 12, "idu_faults_hours": 48, "odu_faults_hours": 25},
+         (43200, 172800, 90000)),
+        ({"history_hours": 11, "idu_faults_hours": 49, "odu_faults_hours": True},
          (86400, 86400, 86400)),
+        ({"history_hours": 1, "idu_faults_hours": 12, "odu_faults_hours": 48},
+         (86400, 43200, 172800)),
     ],
 )
 async def test_report_intervals(options, expected):

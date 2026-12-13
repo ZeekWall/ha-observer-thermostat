@@ -45,7 +45,7 @@ config echo (below). A command not delivered within 3 minutes is dropped.
 | `POST …/equipment_events` | Fault/event history list. | Confirmed |
 | `POST …/profile`, `…/dealer`, `…/dealer_config`, `…/idu_config`, `…/odu_config` | Identity and installer configuration, sent on connect. Read-only here. | Confirmed |
 | `POST …/history` | Lifetime counters (see below). Observed alongside daily fault uploads. | Confirmed |
-| `POST …/idu_faults`, `…/odu_faults` | Fault lists, sent on (re)connect. On the observed unit the entries are inconsistent (codes do not match descriptions; repeated blocks), so they are captured but not interpreted. | Confirmed, unreliable |
+| `POST …/idu_faults`, `…/odu_faults` | Fault lists observed alongside daily history uploads. On the observed unit the entries are inconsistent (codes do not match descriptions; repeated blocks), so they are captured but not interpreted. | Confirmed, unreliable |
 | `GET …/weather`, utility events | Never requested, even though the `/status` reply advertised a weather ping rate: no such request in 23 h of capture, nor at connect time. Not implemented. | Not requested |
 
 Default ping rates we advertise in the `/status` reply: weather 14400 s, history 86400 s,
@@ -59,16 +59,24 @@ followed by about 31 minutes without recorded requests. The next request was
 The cause is unknown.
 
 Under **Configure**, each report interval can be set independently in whole hours
-from 1 to 24. All default to 24. The server advertises these values in seconds
+from 12 to 48. All default to 24. The server advertises these values in seconds
 in each status reply. Firmware may ignore changes or defer them until reconnect.
 
-For a controlled trial, start with all three at 24 hours. After pending commands
-clear, change history alone to 22 hours. Check the next status reply and actual
-upload times in diagnostics. If both fault reports still coincide, try indoor
-faults at 23 hours while leaving outdoor faults at 24. Watch for missing reports,
-earlier reconnects, and gaps between valid status requests. A reconnect may reset
-the timers before later reports arrive. Restore all three to 24 hours after the
-trial, or sooner if outages increase. Each options change reloads the integration.
+The trial below uses the communication diagnostics from [PR #2](https://github.com/ZeekWall/ha-observer-thermostat/pull/2).
+Install that change first. Each options change reloads the integration, clears
+pending commands and resets diagnostic counters.
+
+1. Save baseline diagnostics with all three intervals at 24 hours. Wait for pending
+   commands to clear. Change only history to 48 hours.
+2. Check a fresh status reply for `historyPingRate` of 172800 and both fault
+   rates of 86400. Use `communication.last_reports` and the capture timestamps
+   to verify when the thermostat actually uploads each report.
+3. Check whether a gap follows the first pair of fault reports without history.
+   If it does, a history upload is unnecessary for that gap. If all three reports
+   still arrive together, the trial cannot isolate history. A reconnect may also
+   reset the timer before the 48-hour report arrives.
+4. Save diagnostics before restoring all intervals to 24 hours. End the trial
+   early if outages increase.
 
 ## `/status` fields
 

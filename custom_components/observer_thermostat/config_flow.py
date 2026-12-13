@@ -93,7 +93,9 @@ class ObserverThermostatOptionsFlow(OptionsFlow):
         intervals = {
             vol.Required(
                 key, default=self.config_entry.options.get(key, DEFAULT_REPORT_HOURS)
-            ): vol.All(int, vol.Range(min=MIN_REPORT_HOURS, max=MAX_REPORT_HOURS))
+            ): vol.All(
+                vol.Coerce(int), vol.Range(min=MIN_REPORT_HOURS, max=MAX_REPORT_HOURS)
+            )
             for key in REPORT_OPTIONS
         }
         return self.async_show_form(
