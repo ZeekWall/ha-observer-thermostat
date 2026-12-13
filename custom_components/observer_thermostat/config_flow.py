@@ -21,7 +21,11 @@ from .const import (
     CONF_THERMOSTAT_SERIAL,
     DEFAULT_NAME,
     DEFAULT_PORT,
+    DEFAULT_REPORT_HOURS,
     DOMAIN,
+    MAX_REPORT_HOURS,
+    MIN_REPORT_HOURS,
+    REPORT_OPTIONS,
 )
 
 
@@ -78,7 +82,7 @@ class ObserverThermostatConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class ObserverThermostatOptionsFlow(OptionsFlow):
-    """Options: traffic capture logging."""
+    """Traffic capture and experimental thermostat reporting intervals."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -86,6 +90,14 @@ class ObserverThermostatOptionsFlow(OptionsFlow):
         if user_input is not None:
             return self.async_create_entry(data=user_input)
 
+        intervals = {
+            vol.Required(
+                key, default=self.config_entry.options.get(key, DEFAULT_REPORT_HOURS)
+            ): vol.All(
+                vol.Coerce(int), vol.Range(min=MIN_REPORT_HOURS, max=MAX_REPORT_HOURS)
+            )
+            for key in REPORT_OPTIONS
+        }
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema(
@@ -94,6 +106,7 @@ class ObserverThermostatOptionsFlow(OptionsFlow):
                         CONF_CAPTURE_TO_FILE,
                         default=self.config_entry.options.get(CONF_CAPTURE_TO_FILE, True),
                     ): bool,
+                    **intervals,
                 }
             ),
         )

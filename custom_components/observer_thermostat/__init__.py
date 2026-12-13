@@ -77,7 +77,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         async_dispatcher_send(hass, f"{SIGNAL_THERMOSTAT_UPDATE}_{serial}")
 
     server = ObserverThermostatServer(
-        data=data, port=port, update_callback=_update, capture=capture
+        data=data, port=port, update_callback=_update, capture=capture,
+        report_hours=entry.options,
     )
 
     try:

@@ -44,12 +44,39 @@ config echo (below). A command not delivered within 3 minutes is dropped.
 | `POST …/odu_status`, `…/idu_status` | Outdoor/indoor unit telemetry. | Confirmed |
 | `POST …/equipment_events` | Fault/event history list. | Confirmed |
 | `POST …/profile`, `…/dealer`, `…/dealer_config`, `…/idu_config`, `…/odu_config` | Identity and installer configuration, sent on connect. Read-only here. | Confirmed |
-| `POST …/history` | Lifetime counters (see below). Sent when the thermostat (re)connects to the server, not on a timer. | Confirmed |
-| `POST …/idu_faults`, `…/odu_faults` | Fault lists, sent on (re)connect. On the observed unit the entries are inconsistent (codes do not match descriptions; repeated blocks), so they are captured but not interpreted. | Confirmed, unreliable |
+| `POST …/history` | Lifetime counters (see below). Observed alongside daily fault uploads. | Confirmed |
+| `POST …/idu_faults`, `…/odu_faults` | Fault lists observed alongside daily history uploads. On the observed unit the entries are inconsistent (codes do not match descriptions; repeated blocks), so they are captured but not interpreted. | Confirmed, unreliable |
 | `GET …/weather`, utility events | Never requested, even though the `/status` reply advertised a weather ping rate: no such request in 23 h of capture, nor at connect time. Not implemented. | Not requested |
 
-Ping rates we advertise in the `/status` reply: weather 14400 s, history 86400 s,
+Default ping rates we advertise in the `/status` reply: weather 14400 s, history 86400 s,
 IDU faults 86400 s, ODU faults 86400 s, IDU status 300 s, equipment events 60 s.
+
+### Investigating gaps after daily reports
+
+In one installation, ten consecutive groups of history and fault uploads were each
+followed by about 31 minutes without recorded requests. The next request was
+`/Alive`. Both `history` and `odu_faults` appeared last on different days.
+The cause is unknown.
+
+Under **Configure**, each report interval can be set independently in whole hours
+from 12 to 48. All default to 24. The server advertises these values in seconds
+in each status reply. Firmware may ignore changes or defer them until reconnect.
+
+The trial below uses the communication diagnostics from [PR #2](https://github.com/ZeekWall/ha-observer-thermostat/pull/2).
+Install that change first. Each options change reloads the integration, clears
+pending commands and resets diagnostic counters.
+
+1. Save baseline diagnostics with all three intervals at 24 hours. Wait for pending
+   commands to clear. Change only history to 48 hours.
+2. Check a fresh status reply for `historyPingRate` of 172800 and both fault
+   rates of 86400. Use `communication.last_reports` and the capture timestamps
+   to verify when the thermostat actually uploads each report.
+3. Check whether a gap follows the first pair of fault reports without history.
+   If it does, a history upload is unnecessary for that gap. If all three reports
+   still arrive together, the trial cannot isolate history. A reconnect may also
+   reset the timer before the 48-hour report arrives.
+4. Save diagnostics before restoring all intervals to 24 hours. End the trial
+   early if outages increase.
 
 ## `/status` fields
 
@@ -81,7 +108,7 @@ Flattened `<status>` (zone 1 fields live under `<zones><zone id="1">`):
 
 ## `history`
 
-Lifetime counters, sent when the thermostat connects (observed once, shortly before the connect-time config dump): `<history><odu>` with `powercycles`, `defrostcycles`,
+Lifetime counters, observed alongside fault reports approximately 24 hours after the first status following connection: `<history><odu>` with `powercycles`, `defrostcycles`,
 `coolcycles`, `heatcycles`, `onhours`, `defrosthours`, `coolhours`, `heathours`, and `<idu>`
 with `powercycles`, `blowercycles`, `heatcycles`, `onhours`, `blowerhours`, `heathours`.
 Observed ODU values are plausible for a ~10-year-old air conditioner (about 22,000 cooling
