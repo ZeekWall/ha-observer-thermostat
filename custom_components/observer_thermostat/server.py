@@ -49,6 +49,11 @@ _LOCAL_DEFAULTS = {
 
 # Statuses whose flat fields are merged into ``reported`` (sensor sources).
 _MERGED_ENDPOINTS = {"status", "odu_status", "idu_status"}
+_DAILY_REPORTS = {"history", "idu_faults", "odu_faults"}
+_KNOWN_POSTS = _MERGED_ENDPOINTS | _DAILY_REPORTS | {
+    "system", "profile", "notifications", "equipment_events", "dealer",
+    "dealer_config", "idu_config", "odu_config",
+}
 
 
 def _now() -> datetime.datetime:
@@ -723,6 +728,11 @@ class ObserverThermostatServer:
         self.port = port
         self._update_callback = update_callback
         self.capture = capture
+        self._incomplete_posts: dict[str, int] = {}
+        self._last_reset: datetime.datetime | None = None
+        self._last_reports: dict[str, str] = {}
+        self._last_status_gap: dict[str, Any] | None = None
+        self._status_gaps = 0
         self._runner: web.AppRunner | None = None
 
     async def start(self) -> None:
@@ -753,9 +763,31 @@ class ObserverThermostatServer:
 
     # ── Middleware ─────────────────────────────────────────────────
 
+    def communication_diagnostics(self) -> dict[str, Any]:
+        """Summarize communication since setup without storing request bodies."""
+        return {
+            "incomplete_posts": dict(self._incomplete_posts),
+            "last_reset": self._last_reset.isoformat() if self._last_reset else None,
+            "last_reports": dict(self._last_reports),
+            "completed_status_gaps": self._status_gaps,
+            "last_status_gap": self._last_status_gap,
+        }
+
     @web.middleware
     async def _capture_middleware(self, request: web.Request, handler):
-        req_body = await request.text() if request.method == "POST" else ""
+        req_body = ""
+        if request.method == "POST":
+            try:
+                req_body = await request.text()
+            except ConnectionResetError:
+                # The peer disconnected before the body arrived. Never handle
+                # partial XML or count it as a successful thermostat check-in.
+                endpoint = self._endpoint(request.path)
+                key = endpoint if endpoint in _KNOWN_POSTS else "other"
+                self._incomplete_posts[key] = self._incomplete_posts.get(key, 0) + 1
+                self._last_reset = _now()
+                _LOGGER.debug("Connection reset while reading %s POST", key)
+                return web.Response(status=400)
         try:
             response = await handler(request)
         except Exception:  # noqa: BLE001 — never let the thermostat see a 500
@@ -833,6 +865,9 @@ class ObserverThermostatServer:
 
         if not received:
             return web.Response(status=200)
+
+        if final in _DAILY_REPORTS:
+            self._last_reports[final] = _now().isoformat()
 
         if final == "equipment_events":
             return self._handle_equipment_events(received, body)
@@ -916,7 +951,18 @@ class ObserverThermostatServer:
 
         data.expire_unsent()
         data.reconcile()
-        data.last_communication = _now()
+        now = _now()
+        if data.last_communication is not None:
+            seconds = (now - data.last_communication).total_seconds()
+            if seconds >= OFFLINE_AFTER_SECONDS:
+                self._status_gaps += 1
+                self._last_status_gap = {
+                    "previous_status": data.last_communication.isoformat(),
+                    "resumed": now.isoformat(),
+                    "seconds": round(seconds, 1),
+                    "reports": dict(self._last_reports),
+                }
+        data.last_communication = now
         data._persist()
         self._update_callback()
 

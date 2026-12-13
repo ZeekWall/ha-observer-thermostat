@@ -31,6 +31,7 @@ async def async_get_config_entry_diagnostics(
         "options": dict(entry.options),
         "thermostat_ip": data.thermostat_ip,
         "firmware": data.firmware,
+        "communication": domain_data["server"].communication_diagnostics(),
         "last_communication": (
             data.last_communication.isoformat() if data.last_communication else None
         ),
