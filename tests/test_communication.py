@@ -14,8 +14,9 @@ async def test_reset_before_body_is_counted_without_dispatch_or_capture(caplog):
     capture = CaptureLog(SERIAL)
     server = ObserverThermostatServer(data, 0, Mock(), capture=capture)
     handler = AsyncMock()
-    for endpoint in ("status", "status", SERIAL, "unknown"):
-        request = Mock(method="POST", path=f"/systems/{SERIAL}/{endpoint}")
+    system = f"/systems/{SERIAL}"
+    for path in (f"{system}/status", f"{system}/status", system, f"{system}/unknown"):
+        request = Mock(method="POST", path=path)
         request.text = AsyncMock(side_effect=ConnectionResetError("Connection lost"))
         response = await server._capture_middleware(request, handler)
         assert response.status == 400
@@ -25,9 +26,19 @@ async def test_reset_before_body_is_counted_without_dispatch_or_capture(caplog):
     assert not capture.entries()
     assert data.last_communication is None
     stats = server.communication_diagnostics()
-    assert stats["incomplete_posts"] == {"status": 2, "other": 2}
+    assert stats["incomplete_posts"] == {"status": 2, "system": 1, "other": 1}
     assert stats["last_reset"]
     assert SERIAL not in str(stats)
+
+
+def test_first_status_after_restart_does_not_count_downtime_as_a_gap():
+    previous = ThermostatData(SERIAL, "localhost")
+    previous.last_communication = server_mod._now() - datetime.timedelta(hours=1)
+    restored = ThermostatData(SERIAL, "localhost")
+    restored.load_store(previous.to_store())
+    server = ObserverThermostatServer(restored, 0, Mock())
+    server._handle_status({"mode": "heat"})
+    assert server.communication_diagnostics()["completed_status_gaps"] == 0
 
 
 async def test_status_gap_preserves_report_times_even_after_next_upload(monkeypatch):
