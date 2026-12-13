@@ -7,7 +7,7 @@ import datetime
 import logging
 import re
 import xml.etree.ElementTree as ET
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import unquote_plus
@@ -17,17 +17,24 @@ from aiohttp import web
 from .capture import CaptureLog
 from .const import (
     CONFIRM_GRACE_SECONDS,
+    CONF_HISTORY_HOURS,
+    CONF_IDU_FAULTS_HOURS,
+    CONF_ODU_FAULTS_HOURS,
     CONTROL_KEYS,
     DEFAULT_BLIGHT,
     DEFAULT_DEHUM_SETPOINT,
     DEFAULT_HUM_SETPOINT,
     DEFAULT_OTMR,
+    DEFAULT_REPORT_HOURS,
     HOLD_END_LEAD_MINUTES,
     HOLD_FALLBACK_MINUTES,
     LOCAL_KEYS,
     MAX_PUSH_ATTEMPTS,
+    MAX_REPORT_HOURS,
+    MIN_REPORT_HOURS,
     OFFLINE_AFTER_SECONDS,
     PENDING_MAX_AGE_SECONDS,
+    REPORT_OPTIONS,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -718,12 +725,20 @@ class ObserverThermostatServer:
         port: int,
         update_callback: Callable[[], None],
         capture: CaptureLog | None = None,
+        *,
+        report_hours: Mapping[str, Any] | None = None,
     ) -> None:
         self.data = data
         self.port = port
         self._update_callback = update_callback
         self.capture = capture
         self._runner: web.AppRunner | None = None
+        self._report_seconds: dict[str, int] = {}
+        for key in REPORT_OPTIONS:
+            hours = (report_hours or {}).get(key)
+            if type(hours) is not int or not MIN_REPORT_HOURS <= hours <= MAX_REPORT_HOURS:
+                hours = DEFAULT_REPORT_HOURS
+            self._report_seconds[key] = hours * 3600
 
     async def start(self) -> None:
         app = web.Application(middlewares=[self._capture_middleware])
@@ -970,10 +985,10 @@ class ObserverThermostatServer:
             f"<dealerConfigPingRate>0</dealerConfigPingRate>"
             f"<weatherPingRate>14400</weatherPingRate>"
             f"<equipEventsPingRate>60</equipEventsPingRate>"
-            f"<historyPingRate>86400</historyPingRate>"
-            f"<iduFaultsPingRate>86400</iduFaultsPingRate>"
+            f"<historyPingRate>{self._report_seconds[CONF_HISTORY_HOURS]}</historyPingRate>"
+            f"<iduFaultsPingRate>{self._report_seconds[CONF_IDU_FAULTS_HOURS]}</iduFaultsPingRate>"
             f"<iduStatusPingRate>300</iduStatusPingRate>"
-            f"<oduFaultsPingRate>86400</oduFaultsPingRate>"
+            f"<oduFaultsPingRate>{self._report_seconds[CONF_ODU_FAULTS_HOURS]}</oduFaultsPingRate>"
             f"<oduStatusPingRate>0</oduStatusPingRate>"
             f"<configHasChanges>{config_has_changes}</configHasChanges>"
             f"<dealerConfigHasChanges>off</dealerConfigHasChanges>"

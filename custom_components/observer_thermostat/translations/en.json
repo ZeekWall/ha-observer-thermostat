@@ -96,11 +96,15 @@
       "init": {
         "title": "Observer Thermostat options",
         "data": {
-          "capture_to_file": "Log thermostat traffic to a file"
+          "capture_to_file": "Log thermostat traffic to a file",
+          "history_hours": "Equipment history interval (1–24 hours)",
+          "idu_faults_hours": "Indoor fault report interval (1–24 hours)",
+          "odu_faults_hours": "Outdoor fault report interval (1–24 hours)"
         },
         "data_description": {
           "capture_to_file": "Writes every request/response to /config/observer_thermostat/captures/ (size-limited, rotated). Useful for troubleshooting; also available via Download diagnostics."
-        }
+        },
+        "description": "Report intervals are experimental. Leave all three at 24 hours for normal operation. Changing options reloads the integration and clears pending commands."
       }
     }
   }
