@@ -63,6 +63,9 @@ than applied later. The thermostat's own schedule is never modified.
 * **Download diagnostics** from the device page. It contains current state, in-flight
   changes, the latest payload of every endpoint, the config the thermostat last reported,
   and recent requests/responses (serial redacted).
+* The `communication` section shows interrupted POST counts, the latest history and
+  fault uploads, and the last completed gap of at least five minutes between valid
+  status reports. Counters reset on reload. Partial POSTs do not count as check-ins.
 * PIN, lockout code and installer contact details are masked in captures and diagnostics.
 * Traffic is also written to `/config/observer_thermostat/captures/capture.jsonl`
   (size-limited and rotated). Turn this off under the integration's **Configure** options.
