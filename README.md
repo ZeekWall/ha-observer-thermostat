@@ -60,6 +60,10 @@ than applied later. The thermostat's own schedule is never modified.
 
 ## Troubleshooting
 
+* **Recurring 31-minute gaps after daily reports** — Try **Configure → Close
+  connection after daily reports**. This experimental option is off by default.
+  It closes the HTTP connection after the final acknowledgement so the next
+  poll can start on a fresh connection. See [how to verify the result](docs/PROTOCOL.md#connection-workaround).
 * **Download diagnostics** from the device page. It contains current state, in-flight
   changes, the latest payload of every endpoint, the config the thermostat last reported,
   and recent requests/responses (serial redacted).
