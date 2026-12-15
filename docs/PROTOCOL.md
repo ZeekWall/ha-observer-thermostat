@@ -78,6 +78,30 @@ pending commands and resets diagnostic counters.
 4. Save diagnostics before restoring all intervals to 24 hours. End the trial
    early if outages increase.
 
+### Connection workaround
+
+With history set to 48 hours and both fault reports at 24, one installation
+still sent all three uploads about 24½ hours apart. Both groups were followed
+by 31 minutes of silence. The interval change did not isolate history.
+
+**Close connection after daily reports** tests whether a persistent HTTP
+connection is involved. When all three distinct reports arrive within five
+minutes, the server sends the usual empty HTTP 200 for the last report with
+`Connection: close` and closes that socket after the response. The listener
+stays up. The thermostat still initiates the next request. If the firmware
+deliberately stops polling, closing the socket may have no effect.
+
+1. Save baseline diagnostics and wait for pending commands to clear. Enable
+   only the connection option. Keep the existing reporting intervals.
+2. After the next group, inspect `communication.last_report_group` in fresh
+   diagnostics. Check `close_requested` and `last_endpoint`. The field
+   `next_status_seconds` measures time from the last report to the first valid
+   status, including polls omitted by capture deduplication. It stays null
+   until that poll arrives. A null group means no complete group since setup.
+3. Compare several cycles with the baseline and confirm all three reports still
+   arrive. If delays persist or reports disappear, save diagnostics and turn
+   the option off. Changes reload the integration and reset the counters.
+
 ## `/status` fields
 
 Flattened `<status>` (zone 1 fields live under `<zones><zone id="1">`):

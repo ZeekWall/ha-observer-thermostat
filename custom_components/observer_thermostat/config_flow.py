@@ -16,6 +16,7 @@ from homeassistant.core import callback
 
 from .const import (
     CONF_CAPTURE_TO_FILE,
+    CONF_CLOSE_AFTER_REPORTS,
     CONF_SERVER_PORT,
     CONF_THERMOSTAT_NAME,
     CONF_THERMOSTAT_SERIAL,
@@ -107,6 +108,10 @@ class ObserverThermostatOptionsFlow(OptionsFlow):
                         default=self.config_entry.options.get(CONF_CAPTURE_TO_FILE, True),
                     ): bool,
                     **intervals,
+                    vol.Required(
+                        CONF_CLOSE_AFTER_REPORTS,
+                        default=self.config_entry.options.get(CONF_CLOSE_AFTER_REPORTS, False),
+                    ): bool,
                 }
             ),
         )

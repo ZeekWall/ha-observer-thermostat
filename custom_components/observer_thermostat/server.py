@@ -6,6 +6,7 @@ import copy
 import datetime
 import logging
 import re
+import time
 import xml.etree.ElementTree as ET
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -57,6 +58,8 @@ _LOCAL_DEFAULTS = {
 # Statuses whose flat fields are merged into ``reported`` (sensor sources).
 _MERGED_ENDPOINTS = {"status", "odu_status", "idu_status"}
 _DAILY_REPORTS = {"history", "idu_faults", "odu_faults"}
+# Observed groups span seconds to about two minutes, including retries.
+_REPORT_WINDOW_SECONDS = 300
 _KNOWN_POSTS = _MERGED_ENDPOINTS | _DAILY_REPORTS | {
     "system", "profile", "notifications", "equipment_events", "dealer",
     "dealer_config", "idu_config", "odu_config",
@@ -732,6 +735,7 @@ class ObserverThermostatServer:
         capture: CaptureLog | None = None,
         *,
         report_hours: Mapping[str, Any] | None = None,
+        close_after_reports: bool = False,
     ) -> None:
         self.data = data
         self.port = port
@@ -740,6 +744,10 @@ class ObserverThermostatServer:
         self._incomplete_posts: dict[str, int] = {}
         self._last_reset: datetime.datetime | None = None
         self._last_reports: dict[str, str] = {}
+        self._close_after_reports = close_after_reports
+        self._report_times: dict[str, float] = {}
+        self._last_report_group: dict[str, Any] | None = None
+        self._awaiting_status_since: float | None = None
         self._last_status_gap: dict[str, Any] | None = None
         self._status_gaps = 0
         self._runner: web.AppRunner | None = None
@@ -784,6 +792,7 @@ class ObserverThermostatServer:
             "incomplete_posts": dict(self._incomplete_posts),
             "last_reset": self._last_reset.isoformat() if self._last_reset else None,
             "last_reports": dict(self._last_reports),
+            "last_report_group": self._last_report_group,
             "completed_status_gaps": self._status_gaps,
             "last_status_gap": self._last_status_gap,
         }
@@ -861,6 +870,28 @@ class ObserverThermostatServer:
 
         return web.Response(status=200)
 
+    def _ack_report(self, endpoint: str) -> web.Response:
+        """Finish the last upload before releasing a persistent connection."""
+        response = web.Response(status=200)
+        now = time.monotonic()
+        self._last_reports[endpoint] = _now().isoformat()
+        self._report_times[endpoint] = now
+        if self._report_times.keys() == _DAILY_REPORTS and (
+            now - min(self._report_times.values()) <= _REPORT_WINDOW_SECONDS
+        ):
+            self._report_times.clear()
+            self._awaiting_status_since = now
+            self._last_report_group = {
+                "completed": self._last_reports[endpoint],
+                "last_endpoint": endpoint,
+                "close_requested": self._close_after_reports,
+                "next_status_seconds": None,
+            }
+            if self._close_after_reports:
+                # aiohttp sends the complete 200 response before closing the socket.
+                response.force_close()
+        return response
+
     async def _handle_post(self, request: web.Request) -> web.Response:
         final = self._endpoint(request.path)
         body = decode_body(await request.text())
@@ -881,8 +912,9 @@ class ObserverThermostatServer:
         if not received:
             return web.Response(status=200)
 
-        if final in _DAILY_REPORTS:
-            self._last_reports[final] = _now().isoformat()
+        if final in ("idu_faults", "odu_faults"):
+            self.data.raw_last[final] = body
+            return self._ack_report(final)
 
         if final == "equipment_events":
             return self._handle_equipment_events(received, body)
@@ -909,7 +941,7 @@ class ObserverThermostatServer:
             self.data.raw_last[final] = body
             self.data._persist()
             self._update_callback()
-            return web.Response(status=200)
+            return self._ack_report(final)
 
         if final in ("dealer_config", "idu_config", "odu_config"):
             setattr(self.data, final, received)
@@ -937,7 +969,7 @@ class ObserverThermostatServer:
             self._update_callback()
             return web.Response(status=200)
 
-        # notifications, faults, history, and anything unknown: keep the latest
+        # For unknown endpoints, keep the latest
         # payload for diagnostics / protocol discovery.
         self.data.raw_last[final] = body
         _LOGGER.debug("Endpoint %s data: %s", final, body)
@@ -954,6 +986,11 @@ class ObserverThermostatServer:
 
     def _handle_status(self, received: dict[str, str]) -> web.Response:
         """Handle the main /status POST from the thermostat."""
+        if self._awaiting_status_since is not None and self._last_report_group is not None:
+            self._last_report_group["next_status_seconds"] = round(
+                time.monotonic() - self._awaiting_status_since, 1
+            )
+            self._awaiting_status_since = None
         data = self.data
         data.reported.update(received)
         data.raw_last["status"] = received

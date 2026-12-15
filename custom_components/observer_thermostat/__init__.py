@@ -17,6 +17,7 @@ from .capture import CaptureLog
 from .const import (
     CAPTURE_DIR_NAME,
     CONF_CAPTURE_TO_FILE,
+    CONF_CLOSE_AFTER_REPORTS,
     CONF_SERVER_PORT,
     CONF_THERMOSTAT_SERIAL,
     DEFAULT_PORT,
@@ -79,6 +80,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     server = ObserverThermostatServer(
         data=data, port=port, update_callback=_update, capture=capture,
         report_hours=entry.options,
+        close_after_reports=entry.options.get(CONF_CLOSE_AFTER_REPORTS, False),
     )
 
     try:
