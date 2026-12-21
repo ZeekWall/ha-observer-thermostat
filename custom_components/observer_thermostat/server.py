@@ -112,6 +112,9 @@ class PendingChange:
     set_at: datetime.datetime
     sent_at: datetime.datetime | None = None
     attempts: int = 0
+    # Undoes a change the thermostat has already fetched. Until this one is sent,
+    # a matching status is only the old value and doesn't confirm it.
+    must_send: bool = False
 
 
 class ThermostatData:
@@ -242,14 +245,18 @@ class ThermostatData:
         self.echo_xml = ET.tostring(self._echo_root, encoding="unicode")
 
     # Settings /status can't confirm; the thermostat acknowledges them with a
-    # /notifications "System settings updated" instead.
-    _NOTIFICATION_CONFIRMED = ("mode", *LOCAL_KEYS)
+    # /notifications "System settings updated" naming what changed instead.
+    _KNOWN_CHANGE_IDS = {"op_mode", "continuous_fan", "zone_hold", "zone_schedule"}
 
     def acknowledge(self, change_ids: list[str]) -> None:
         """A notification listed applied changes: confirm what we pushed for them."""
-        if not change_ids:
-            return
-        for key in self._NOTIFICATION_CONFIRMED:
+        confirmed: list[str] = []
+        if "op_mode" in change_ids:
+            confirmed.append("mode")
+        # The ids for these settings were never observed, so any unknown id counts
+        if set(change_ids) - self._KNOWN_CHANGE_IDS:
+            confirmed.extend(LOCAL_KEYS)
+        for key in confirmed:
             pending = self.desired.get(key)
             if pending is not None and pending.sent_at is not None:
                 self._set_echo_value(key, pending.value)
@@ -508,10 +515,15 @@ class ThermostatData:
     def set_field(self, key: str, value: str) -> None:
         """Record a desired value; it stays pending until the thermostat shows it."""
         value = str(value)
-        self.desired.pop(key, None)  # newer command supersedes, fresh attempt budget
-        if values_equal(self.observed(key), value):
+        # A newer command supersedes the old one, with a fresh attempt budget
+        previous = self.desired.pop(key, None)
+        in_flight = previous is not None and (previous.attempts > 0 or previous.must_send)
+        unchanged = values_equal(self.observed(key), value)
+        if unchanged and not in_flight:
             return  # already the case, nothing to push
-        self.desired[key] = PendingChange(value=value, set_at=_now())
+        self.desired[key] = PendingChange(
+            value=value, set_at=_now(), must_send=in_flight
+        )
         if key == "mode" and value != "off":
             self.last_on_mode = value
             self._persist()
@@ -605,6 +617,8 @@ class ThermostatData:
         now = _now()
         for key, pending in list(self.desired.items()):
             seen = self.observed(key)
+            if pending.must_send and pending.attempts == 0:
+                continue
             if seen is not None and values_equal(seen, pending.value):
                 del self.desired[key]
                 continue
@@ -998,7 +1012,8 @@ class ObserverThermostatServer:
         for key in CONTROL_KEYS:
             if (val := received.get(key)) not in (None, ""):
                 data.last_known[key] = val
-        if (mode := received.get("mode")) not in (None, "", "off"):
+        # The setting, not /status's resolved mode: Auto must come back as Auto
+        if (mode := data.effective("mode")) not in (None, "", "off"):
             data.last_on_mode = mode
 
         data.expire_unsent()
@@ -1110,6 +1125,12 @@ class ObserverThermostatServer:
             if hold == "on"
             else "<hold>off</hold>"
         )
+        # The lock and its code aren't known yet: never overwrite them with a guess
+        lockout = (
+            f"<scrLockout>{d.desired['scrLockout'].value}</scrLockout>"
+            if "scrLockout" in d.desired
+            else ""
+        )
         return (
             f"<mode>{d.config_value('mode')}</mode>"
             f"<fan>{d.config_value('fan')}</fan>"
@@ -1118,8 +1139,7 @@ class ObserverThermostatServer:
             f"<dst>on</dst>"
             f"<volume>high</volume>"
             f"<soundType>click</soundType>"
-            f"<scrLockout>{'on' if d.scr_lockout else 'off'}</scrLockout>"
-            f"<scrLockoutCode>0000</scrLockoutCode>"
+            f"{lockout}"
             f"<humSetpoint>{d.hum_setpoint}</humSetpoint>"
             f"<dehumSetpoint>{d.dehum_setpoint}</dehumSetpoint>"
             f"<utilityEvent/>"

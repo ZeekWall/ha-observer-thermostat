@@ -190,9 +190,10 @@ only the fields HA changed, so the schedule, names and untouched settings are pr
 
 ### Notification change ids (confirmed)
 
-`op_mode` (mode), `continuous_fan` (fan), `zone_hold` (hold and its setpoints). Ids for
-backlight, humidity and lockout changes: unverified; the integration accepts any
-`System settings updated` notification following a fetch.
+`op_mode` (mode), `continuous_fan` (fan), `zone_hold` (hold and its setpoints),
+`zone_schedule` (schedule edited on the wall unit). A mode change is confirmed only by
+`op_mode`. Ids for backlight, humidity and lockout changes were never observed, so any id
+not listed here confirms those.
 
 ## Schedule (read-only in this integration)
 
